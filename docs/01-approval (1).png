@@ -1,0 +1,70 @@
+# Code0 review of Applybook
+
+[Back to the README](../README.md) · [Test coverage](TESTING.md)
+
+I used the [CodeZero extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) in VS Code with OpenRouter for a read-only review of Applybook. I asked it to look at the project structure, authentication, validation and tests without editing files or opening the environment file. The four activities below came from the same conversation.
+
+The review raised two useful questions. What happens to a session after it expires? What happens if someone submits a request larger than the form normally allows?
+
+## 1. Trace the path from the form to MongoDB
+
+Code0 identified the shared request helper and the Express router. Following an edit through the code helped clarify where each check happens.
+
+The editor in [Forms.jsx](../client/Forms.jsx) sends the application version through [shared.jsx](../client/shared.jsx). Express mounts the API in [app.js](../server/app.js). The update in [jobs.js](../server/jobs.js) matches the application ID, the signed-in user's ID and the version. That last condition prevents an older tab from silently overwriting a more recent edit.
+
+One detail in the review needed correcting. Preferences and application routes share the same file. There is no separate preferences module.
+
+[Architecture analysis](code0-screenshots/04-architecture.webp)
+
+## 2. Check session handling
+
+Code0 flagged the development cookie. The relevant setting in [auth.js](../server/auth.js) depends on the environment when Express starts. A local check compared the registration response headers from two separately initialized servers.
+
+| Server configuration | Cookie attributes observed |
+| --- | --- |
+| Development | HttpOnly, SameSite=Strict |
+| Production | HttpOnly, SameSite=Strict, Secure |
+
+The difference is intentional for local HTTP development. For deployment, the server needs HTTPS and the production environment set before startup. The check covered the response headers only.
+
+[Authentication findings](code0-screenshots/05-auth.webp)
+
+## 3. Check input validation and request limits
+
+Code0 suggested raising the JSON limit. The parser in [app.js](../server/app.js) accepts up to 32 KB. The application form has much smaller individual field limits, including 3,000 characters for notes and 1,000 for a posting URL.
+
+A local request containing 33,000 ASCII characters in the notes field returned HTTP 413. The existing tests also check a follow-up dated before the application and a due date without an action. Both are rejected with HTTP 400.
+
+The request cap was left in place. The review did not identify a normal form submission that required a larger limit.
+
+[Validation and API findings](code0-screenshots/06-validation.webp)
+
+## 4. Check gaps in the integration tests
+
+Code0 highlighted two cases missing from [api.test.js](../test/api.test.js). The checks below were run separately against a local MongoDB instance using the workspace copy of Applybook.
+
+| Check | How it was verified | Result |
+| --- | --- | --- |
+| Expired session | Request the current account, move the test session's expiry into the past, then repeat the request with the same cookie | HTTP 200 before expiry and HTTP 401 afterwards |
+| Oversized JSON | Send an authenticated request above the parser limit | HTTP 413 |
+
+All nine existing integration scenarios passed. The two extra checks remain candidates for automated regression tests. The test file uses the configured MongoDB connection and cleans up its temporary accounts. It does not start MongoDB itself.
+
+[Test coverage feedback](code0-screenshots/07-tests.webp)
+
+## Review screenshots
+
+The screenshots show the original review, including an early command failure followed by successful file reads. Code0's summary is a set of suggestions. The checks above explain which conclusions the implementation supports.
+
+<details>
+<summary>Session setup and file inspection</summary>
+
+![CodeZero requesting approval for a file count](code0-screenshots/01-approval.png)
+
+![Initial file discovery and unsuccessful shell commands](code0-screenshots/02-discovery.webp)
+
+![CodeZero reading the server entry point, schema and API tests](code0-screenshots/03-files.png)
+
+</details>
+
+![CodeZero's closing assessment](code0-screenshots/08-summary.png)
